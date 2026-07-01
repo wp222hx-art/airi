@@ -376,7 +376,11 @@ export class Client<C = undefined> {
     const isCurrentSocket = () => this.websocket === ws
     const connectTimeoutMs = this.opts.connectTimeoutMs
     const connectTimer = setTimeout(() => {
-      if (ws.readyState === WebSocket.OPEN) {
+      // NOTICE: use the injected constructor's OPEN constant (as every other
+      // readyState check in this file does) instead of the global `WebSocket`.
+      // The global is not defined on Node < 22, which crashed this timer under
+      // Node 20 with `ReferenceError: WebSocket is not defined`.
+      if (ws.readyState === WebSocketConstructor.OPEN) {
         return
       }
 

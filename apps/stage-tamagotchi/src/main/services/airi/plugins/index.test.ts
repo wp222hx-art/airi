@@ -65,6 +65,14 @@ async function writeManifest(params: { dir: string, name: string, entrypoint: st
     apiVersion: 'v1',
     kind: 'manifest.plugin.airi.moeru.ai',
     name: params.name,
+    // NOTICE: `permissions` is a required field on `manifestV1Schema`
+    // (packages/plugin-sdk/src/plugin-host/shared/types.ts) since the new
+    // permission model landed in #1423
+    // (https://github.com/moeru-ai/airi/pull/1423). Manifests without it fail
+    // `isManifestV1` validation and are silently skipped by `loadManifestsFrom`,
+    // so the host lists zero plugins. Keep an (empty) permissions object here so
+    // fixtures stay schema-compliant.
+    permissions: {},
     entrypoints: {
       electron: params.entrypoint,
     },

@@ -71,6 +71,12 @@ describe('useVisionInference', () => {
   })
 
   it('aborts vision inference when the stream never settles', async () => {
+    // NOTICE: must stay in sync with VISION_INFERENCE_TIMEOUT_MS in
+    // use-vision-inference.ts. It was bumped from 15_000 to 60_000 in
+    // 2c4ac66b ("chore(stage-ui): lint and timeout constraint") without
+    // updating this test, so the fake timer never reached the timeout and the
+    // test hung until vitest's default 5s testTimeout.
+    const timeoutMs = 60_000
     stream.mockImplementation((_model, _provider, _messages, options) => new Promise((_, reject) => {
       options?.abortSignal?.addEventListener('abort', () => {
         reject(options.abortSignal?.reason)
@@ -84,9 +90,9 @@ describe('useVisionInference', () => {
       imageDataUrl: 'data:image/png;base64,Zm9v',
       workloadId: 'screen:interpret',
     })
-    const expectation = expect(result).rejects.toThrow('Vision inference timed out after 15000ms')
+    const expectation = expect(result).rejects.toThrow(`Vision inference timed out after ${timeoutMs}ms`)
 
-    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.advanceTimersByTimeAsync(timeoutMs)
 
     await expectation
   })
