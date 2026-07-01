@@ -146,7 +146,10 @@ describe('capVitePlugin', () => {
 
     await vi.waitFor(() => {
       expect(firstRun.kill).toHaveBeenCalledWith('SIGINT')
-      expect(server.config.logger.info).toHaveBeenCalledWith('[cap-vite] manual restart requested. Re-running cap run ios.')
+      // NOTICE: the plugin logs the fully-resolved command (quoted, including
+      // all capArgs) via `cap run ${resolvedCapArgs.join(' ')}` in
+      // vite-plugin.ts, so the message must include `--scheme AIRI` and quotes.
+      expect(server.config.logger.info).toHaveBeenCalledWith('[cap-vite] manual restart requested. Re-running "cap run ios --scheme AIRI".')
       expect(x).toHaveBeenNthCalledWith(2, 'cap', ['run', 'ios', '--scheme', 'AIRI'], {
         nodeOptions: {
           cwd: '/repo/app',

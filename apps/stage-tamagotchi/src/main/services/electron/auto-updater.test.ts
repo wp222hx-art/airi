@@ -11,6 +11,14 @@ const isDevState = vi.hoisted(() => ({
   value: false,
 }))
 
+// NOTICE: auto-updater.ts reads `isWindows` from `std-env`, which is evaluated
+// once at module import time (not from `process.platform` at runtime). Mock it
+// through hoisted state so tests can control the platform per case; mutating
+// `process.platform` after setup has no effect on the already-imported constant.
+const stdEnvState = vi.hoisted(() => ({
+  isWindows: false,
+}))
+
 const updaterState = vi.hoisted(() => ({
   instance: createUpdaterMock(),
 }))
@@ -68,6 +76,16 @@ vi.mock('~build/git', () => ({
   committerDate: '2026-04-01T00:00:00.000Z',
 }))
 
+vi.mock('std-env', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('std-env')>()
+  return {
+    ...actual,
+    get isWindows() {
+      return stdEnvState.isWindows
+    },
+  }
+})
+
 describe('setupAutoUpdater', () => {
   beforeEach(() => {
     vi.resetModules()
@@ -76,6 +94,7 @@ describe('setupAutoUpdater', () => {
     appMock.getVersion.mockReturnValue('0.9.0-beta.4')
     appMock.getPath.mockImplementation((name: string) => name === 'logs' ? '/tmp/airi/logs' : `/tmp/${name}`)
     isDevState.value = false
+    stdEnvState.isWindows = false
     delete process.env.UPDATE_SERVER_URL
   })
 
@@ -125,10 +144,15 @@ describe('setupAutoUpdater', () => {
     const { setupAutoUpdater } = await import('./auto-updater')
     const service = setupAutoUpdater()
 
+    // NOTICE: the release channel is derived from `process.arch` in
+    // auto-updater.ts (`process.arch === 'arm64' ? 'latest-arm64' : 'latest-x64'`),
+    // so derive the expected value the same way instead of hardcoding a single
+    // architecture. Hardcoding `latest-arm64` made this test fail on x64 CI/runners.
+    const expectedChannel = process.arch === 'arm64' ? 'latest-arm64' : 'latest-x64'
     expect(service.state.diagnostics).toEqual(expect.objectContaining({
       platform: process.platform,
       arch: process.arch,
-      channel: 'latest-arm64',
+      channel: expectedChannel,
       executablePath: expect.any(String),
       logFilePath: '/tmp/airi/logs',
       isOverrideActive: false,
@@ -149,21 +173,23 @@ describe('setupAutoUpdater', () => {
   })
 
   it('uses silent relaunch install on Windows only', async () => {
-    const originalPlatform = process.platform
-    vi.stubEnv('TEST_PLATFORM', '')
+    // NOTICE: `isWindows` from std-env is captured at module import time, so the
+    // platform must be set before importing auto-updater and the module must be
+    // re-imported (via resetModules) to pick up a different platform.
+    stdEnvState.isWindows = true
+    const { setupAutoUpdater: setupOnWindows } = await import('./auto-updater')
+    const windowsService = setupOnWindows()
 
-    const { setupAutoUpdater } = await import('./auto-updater')
-    const service = setupAutoUpdater()
-
-    Object.defineProperty(process, 'platform', { value: 'win32' })
-    await service.quitAndInstall()
+    await windowsService.quitAndInstall()
     expect(updaterState.instance.quitAndInstall).toHaveBeenCalledWith(true, true)
 
-    updaterState.instance.quitAndInstall.mockClear()
-    Object.defineProperty(process, 'platform', { value: 'darwin' })
-    await service.quitAndInstall()
-    expect(updaterState.instance.quitAndInstall).toHaveBeenCalledWith()
+    vi.resetModules()
+    updaterState.instance = createUpdaterMock()
+    stdEnvState.isWindows = false
+    const { setupAutoUpdater: setupOnOther } = await import('./auto-updater')
+    const otherService = setupOnOther()
 
-    Object.defineProperty(process, 'platform', { value: originalPlatform })
+    await otherService.quitAndInstall()
+    expect(updaterState.instance.quitAndInstall).toHaveBeenCalledWith()
   })
 })
